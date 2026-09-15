@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Ultralight One-Time Local LLM</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 40px auto; padding: 0 16px; }
+    .card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 16px 0; background: #f8fafc; }
+    #output-box { min-height: 80px; white-space: pre-wrap; font-size: 0.95rem; line-height: 1.5; color: #1e293b; }
+    #status { font-size: 0.85rem; color: #64748b; margin-bottom: 8px; }
+    progress { width: 100%; height: 8px; margin-bottom: 12px; display: none; }
+    .input-row { display: flex; gap: 8px; }
+    input { flex: 1; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; }
+    button { padding: 10px 16px; border: none; background: #2563eb; color: #fff; border-radius: 6px; cursor: pointer; font-weight: 500; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    .btn-danger { background: #dc2626; font-size: 0.85rem; padding: 8px 12px; margin-top: 10px; }
+    .btn-danger:hover { background: #b91c1c; }
+  </style>
+</head>
+<body>
+
+  <h2>Ultralight One-Time AI (SmolLM2-135M)</h2>
+  <div id="status">Checking WebGPU environment...</div>
+  <progress id="progress-bar" value="0" max="100"></progress>
+
+  <form id="chat-form" class="input-row">
+    <input id="user-input" type="text" placeholder="Enter test prompt (e.g., 'Say hello')..." disabled />
+    <button id="send-btn" type="submit" disabled>Generate</button>
+  </form>
+
+  <div class="card">
+    <strong>Output:</strong>
+    <div id="output-box">Response will appear here...</div>
+  </div>
+
+  <div>
+    <button id="delete-btn" class="btn-danger" type="button">Delete Model Cache & Purge Storage</button>
+  </div>
+
+  <script type="module">
+    import * as webllm from "https://esm.run/@mlc-ai/web-llm";
+
+    const statusEl = document.getElementById("status");
+    const progressBar = document.getElementById("progress-bar");
+    const outputBox = document.getElementById("output-box");
+    const chatForm = document.getElementById("chat-form");
+    const userInput = document.getElementById("user-input");
+    const sendBtn = document.getElementById("send-btn");
+    const deleteBtn = document.getElementById("delete-btn");
+
+    // Smallest official prebuilt model in WebLLM (~135M parameters, ~130MB download)
+    const selectedModel = "SmolLM2-135M-Instruct-q0f16-MLC";
+    let engine = null;
+
+    async function initModel() {
+      if (!navigator.gpu) {
+        statusEl.textContent = "WebGPU not supported. Use latest Chrome, Edge, or Brave.";
+        return;
+      }
+
+      progressBar.style.display = "block";
+
+      try {
+        engine = await webllm.CreateMLCEngine(selectedModel, {
+          initProgressCallback: (report) => {
+            const percent = Math.round(report.progress * 100);
+            progressBar.value = percent;
+            statusEl.textContent = `${report.text} (${percent}%)`;
+          },
+        });
+
+        progressBar.style.display = "none";
+        statusEl.textContent = "SmolLM2-135M is loaded and cached. Ready!";
+        userInput.disabled = false;
+        sendBtn.disabled = false;
+      } catch (err) {
+        progressBar.style.display = "none";
+        statusEl.textContent = "Error: " + err.message;
+      }
+    }
+
+    // Single-shot run: resets and disposes messages each execution
+    chatForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const prompt = userInput.value.trim();
+      if (!prompt || !engine) return;
+
+      userInput.disabled = true;
+      sendBtn.disabled = true;
+      outputBox.textContent = "Thinking...";
+
+      // Standalone turn: no past sessions
+      const messages = [
+        { role: "system", content: "You are a concise, helpful assistant." },
+        { role: "user", content: prompt }
+      ];
+
+      try {
+        const chunks = await engine.chat.completions.create({
+          messages,
+          stream: true,
+          temperature: 0.6,
+          max_tokens: 150
+        });
+
+        outputBox.textContent = "";
+        for await (const chunk of chunks) {
+          outputBox.textContent += chunk.choices[0]?.delta?.content || "";
+        }
+      } catch (err) {
+        outputBox.textContent = "Inference failed: " + err.message;
+      } finally {
+        userInput.disabled = false;
+        sendBtn.disabled = false;
+        userInput.value = "";
+        userInput.focus();
+      }
+    });
+
+    // Delete Cache & IndexedDB
+    deleteBtn.addEventListener("click", async () => {
+      const confirmDelete = confirm("Delete downloaded model files? Refreshing will force a re-download.");
+      if (!confirmDelete) return;
+
+      statusEl.textContent = "Deleting cache and stored model weights...";
+      userInput.disabled = true;
+      sendBtn.disabled = true;
+
+      try {
+        // Clear WebLLM CacheStorage
+        if ("caches" in window) {
+          const cacheKeys = await caches.keys();
+          await Promise.all(cacheKeys.map((key) => caches.delete(key)));
+        }
+
+        // Clear WebLLM IndexedDB databases
+        if ("indexedDB" in window && indexedDB.databases) {
+          const databases = await indexedDB.databases();
+          databases.forEach((db) => {
+            if (db.name) indexedDB.deleteDatabase(db.name);
+          });
+        }
+
+        statusEl.textContent = "All model files purged! Reload the page to test a fresh download.";
+        outputBox.textContent = "Storage is empty.";
+      } catch (err) {
+        statusEl.textContent = "Failed to clear: " + err.message;
+      }
+    });
+
+    initModel();
+  </script>
+</body>
+</html>
