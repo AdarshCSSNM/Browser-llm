@@ -1,154 +1,141 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <title>Ultralight One-Time Local LLM</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Browser LLM Controls</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 40px auto; padding: 0 16px; }
-    .card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 16px 0; background: #f8fafc; }
-    #output-box { min-height: 80px; white-space: pre-wrap; font-size: 0.95rem; line-height: 1.5; color: #1e293b; }
-    #status { font-size: 0.85rem; color: #64748b; margin-bottom: 8px; }
-    progress { width: 100%; height: 8px; margin-bottom: 12px; display: none; }
-    .input-row { display: flex; gap: 8px; }
-    input { flex: 1; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; }
-    button { padding: 10px 16px; border: none; background: #2563eb; color: #fff; border-radius: 6px; cursor: pointer; font-weight: 500; }
-    button:disabled { background: #94a3b8; cursor: not-allowed; }
-    .btn-danger { background: #dc2626; font-size: 0.85rem; padding: 8px 12px; margin-top: 10px; }
-    .btn-danger:hover { background: #b91c1c; }
+    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 24px auto; padding: 0 14px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+    .bar-wrap { width: 100%; height: 14px; background: #e5e7eb; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; background: #16a34a; transition: width 0.15s ease; }
+    .hint { font-size: 0.9rem; color: #4b5563; background: #f3f4f6; padding: 10px 12px; border-radius: 8px; }
+    pre { white-space: pre-wrap; background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; min-height: 90px; }
   </style>
 </head>
 <body>
+  <h2>Local Browser LLM</h2>
 
-  <h2>Ultralight One-Time AI (SmolLM2-135M)</h2>
-  <div id="status">Checking WebGPU environment...</div>
-  <progress id="progress-bar" value="0" max="100"></progress>
-
-  <form id="chat-form" class="input-row">
-    <input id="user-input" type="text" placeholder="Enter test prompt (e.g., 'Say hello')..." disabled />
-    <button id="send-btn" type="submit" disabled>Generate</button>
-  </form>
-
-  <div class="card">
-    <strong>Output:</strong>
-    <div id="output-box">Response will appear here...</div>
+  <div class="row">
+    <label><input type="checkbox" id="webgpuToggle" checked /> Use WebGPU</label>
+    <button id="checkGpuBtn" type="button">Turn on / Check WebGPU</button>
+    <button id="loadBtn" type="button">Load Model</button>
+    <button id="deleteBtn" type="button">Delete Cached Model</button>
   </div>
 
-  <div>
-    <button id="delete-btn" class="btn-danger" type="button">Delete Model Cache & Purge Storage</button>
+  <div id="gpuHelp" class="hint" hidden>
+    WebGPU isn't active here. Use <b>https://</b> or <b>localhost</b>, enable Hardware Acceleration in browser settings, and in Chrome/Brave check <code>chrome://flags/#enable-unsafe-webgpu</code> (or <code>brave://flags</code>) if needed.
   </div>
+
+  <div class="row">
+    <div class="bar-wrap"><div id="progressBar" class="bar-fill"></div></div>
+    <span id="progressPct">0%</span>
+  </div>
+  <div id="status">Idle</div>
+
+  <div class="row">
+    <input id="prompt" type="text" placeholder="Ask something..." style="flex: 1; min-width: 200px; padding: 8px;" />
+    <button id="sendBtn" type="button" disabled>Send</button>
+  </div>
+  <pre id="output"></pre>
 
   <script type="module">
-    import * as webllm from "https://esm.run/@mlc-ai/web-llm";
+    import { CreateMLCEngine } from "https://esm.run/@mlc-ai/web-llm";
 
+    const MODEL_ID = "Qwen2.5-0.5B-Instruct-q4f16_1-MLC";
+    const toggle = document.getElementById("webgpuToggle");
+    const checkGpuBtn = document.getElementById("checkGpuBtn");
+    const gpuHelp = document.getElementById("gpuHelp");
+    const loadBtn = document.getElementById("loadBtn");
+    const deleteBtn = document.getElementById("deleteBtn");
+    const sendBtn = document.getElementById("sendBtn");
+    const progressBar = document.getElementById("progressBar");
+    const progressPct = document.getElementById("progressPct");
     const statusEl = document.getElementById("status");
-    const progressBar = document.getElementById("progress-bar");
-    const outputBox = document.getElementById("output-box");
-    const chatForm = document.getElementById("chat-form");
-    const userInput = document.getElementById("user-input");
-    const sendBtn = document.getElementById("send-btn");
-    const deleteBtn = document.getElementById("delete-btn");
+    const outputEl = document.getElementById("output");
 
-    // Smallest official prebuilt model in WebLLM (~135M parameters, ~130MB download)
-    const selectedModel = "SmolLM2-135M-Instruct-q0f16-MLC";
     let engine = null;
 
-    async function initModel() {
-      if (!navigator.gpu) {
-        statusEl.textContent = "WebGPU not supported. Use latest Chrome, Edge, or Brave.";
+    async function checkWebGPU() {
+      const secure = window.isSecureContext;
+      const adapter = secure && navigator.gpu ? await navigator.gpu.requestAdapter() : null;
+      const ok = Boolean(adapter);
+      gpuHelp.hidden = ok;
+      statusEl.textContent = ok
+        ? "WebGPU adapter available."
+        : secure
+          ? "WebGPU unavailable in this browser/GPU state."
+          : "WebGPU requires HTTPS or localhost.";
+      return ok;
+    }
+
+    function setProgress(fraction, text) {
+      const pct = Math.max(0, Math.min(100, Math.round((fraction || 0) * 100)));
+      progressBar.style.width = `${pct}%`;
+      progressPct.textContent = `${pct}%`;
+      if (text) statusEl.textContent = text;
+    }
+
+    async function deleteCachedModel() {
+      // Unload active engine reference first so GPU memory can release.
+      engine = null;
+      sendBtn.disabled = true;
+
+      if (!("caches" in window)) {
+        statusEl.textContent = "Cache Storage (caches) is unavailable in this context.";
         return;
       }
 
-      progressBar.style.display = "block";
+      const keys = await caches.keys();
+      const targets = keys.filter((k) => k.toLowerCase().includes("webllm") || k.includes(MODEL_ID));
+      const toDelete = targets.length ? targets : keys;
+      await Promise.all(toDelete.map((k) => caches.delete(k)));
 
-      try {
-        engine = await webllm.CreateMLCEngine(selectedModel, {
-          initProgressCallback: (report) => {
-            const percent = Math.round(report.progress * 100);
-            progressBar.value = percent;
-            statusEl.textContent = `${report.text} (${percent}%)`;
-          },
-        });
-
-        progressBar.style.display = "none";
-        statusEl.textContent = "SmolLM2-135M is loaded and cached. Ready!";
-        userInput.disabled = false;
-        sendBtn.disabled = false;
-      } catch (err) {
-        progressBar.style.display = "none";
-        statusEl.textContent = "Error: " + err.message;
-      }
+      setProgress(0, `Deleted ${toDelete.length} cache bucket(s).`);
     }
 
-    // Single-shot run: resets and disposes messages each execution
-    chatForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const prompt = userInput.value.trim();
-      if (!prompt || !engine) return;
+    checkGpuBtn.addEventListener("click", checkWebGPU);
+    deleteBtn.addEventListener("click", deleteCachedModel);
 
-      userInput.disabled = true;
-      sendBtn.disabled = true;
-      outputBox.textContent = "Thinking...";
+    loadBtn.addEventListener("click", async () => {
+      if (!toggle.checked) {
+        statusEl.textContent = "Enable 'Use WebGPU' to run WebLLM here (no CPU fallback in WebLLM).";
+        return;
+      }
+      const ok = await checkWebGPU();
+      if (!ok) return;
 
-      // Standalone turn: no past sessions
-      const messages = [
-        { role: "system", content: "You are a concise, helpful assistant." },
-        { role: "user", content: prompt }
-      ];
-
+      loadBtn.disabled = true;
+      setProgress(0, "Starting download...");
       try {
-        const chunks = await engine.chat.completions.create({
-          messages,
-          stream: true,
-          temperature: 0.6,
-          max_tokens: 150
+        engine = await CreateMLCEngine(MODEL_ID, {
+          initProgressCallback: (report) => {
+            setProgress(report.progress ?? 0, report.text || "Downloading...");
+          },
         });
-
-        outputBox.textContent = "";
-        for await (const chunk of chunks) {
-          outputBox.textContent += chunk.choices[0]?.delta?.content || "";
-        }
-      } catch (err) {
-        outputBox.textContent = "Inference failed: " + err.message;
-      } finally {
-        userInput.disabled = false;
+        setProgress(1, "Model ready.");
         sendBtn.disabled = false;
-        userInput.value = "";
-        userInput.focus();
-      }
-    });
-
-    // Delete Cache & IndexedDB
-    deleteBtn.addEventListener("click", async () => {
-      const confirmDelete = confirm("Delete downloaded model files? Refreshing will force a re-download.");
-      if (!confirmDelete) return;
-
-      statusEl.textContent = "Deleting cache and stored model weights...";
-      userInput.disabled = true;
-      sendBtn.disabled = true;
-
-      try {
-        // Clear WebLLM CacheStorage
-        if ("caches" in window) {
-          const cacheKeys = await caches.keys();
-          await Promise.all(cacheKeys.map((key) => caches.delete(key)));
-        }
-
-        // Clear WebLLM IndexedDB databases
-        if ("indexedDB" in window && indexedDB.databases) {
-          const databases = await indexedDB.databases();
-          databases.forEach((db) => {
-            if (db.name) indexedDB.deleteDatabase(db.name);
-          });
-        }
-
-        statusEl.textContent = "All model files purged! Reload the page to test a fresh download.";
-        outputBox.textContent = "Storage is empty.";
       } catch (err) {
-        statusEl.textContent = "Failed to clear: " + err.message;
+        statusEl.textContent = `Load failed: ${err?.message || err}`;
+      } finally {
+        loadBtn.disabled = false;
       }
     });
 
-    initModel();
+    sendBtn.addEventListener("click", async () => {
+      const prompt = document.getElementById("prompt").value.trim();
+      if (!engine || !prompt) return;
+      outputEl.textContent = "";
+      const chunks = await engine.chat.completions.create({
+        messages: [{ role: "user", content: prompt }],
+        stream: true,
+      });
+      for await (const chunk of chunks) {
+        outputEl.textContent += chunk.choices[0]?.delta?.content || "";
+      }
+    });
+
+    checkWebGPU();
   </script>
 </body>
 </html>
