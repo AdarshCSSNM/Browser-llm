@@ -33,7 +33,7 @@ Because inference runs locally in the browser, prompts are processed on your own
 No dependencies to install. Clone the repo and serve the folder with any static file server, for example:
 
 ```bash
-git clone https://github.com/AdarshCSSNM/Browser-llm.git
+git clone https://github.com/adarsh-ai-dev/Browser-llm.git
 cd Browser-llm
 python3 -m http.server 8000
 ```
@@ -61,4 +61,4 @@ Then open http://localhost:8000 in a WebGPU-capable browser, click **Load Model*
 **Adarsh Suvarna** — Diploma in Computer Science (2025), Moodbidri/Mangaluru, Karnataka, India.
 
 - Portfolio: https://adarsh-ai-dev.vercel.app
-- GitHub: https://github.com/AdarshCSSNM
+- GitHub: https://github.com/adarsh-ai-dev
