@@ -4,7 +4,7 @@ A single-page web app that runs a small large language model (LLM) entirely in t
 
 **Live demo:** https://browser-llm-self.vercel.app
 
-**GitHub Pages:** https://adarshcssnm.github.io/Browser-llm/ — live after enabling **Settings > Pages > Source: GitHub Actions** in this repository (and merging the Pages workflow to `main`). Until then, use the Vercel demo above.
+**GitHub Pages:** https://adarsh-ai-dev.github.io/Browser-llm/ — live after enabling **Settings > Pages > Source: GitHub Actions** in this repository (and merging the Pages workflow to `main`). Until then, use the Vercel demo above.
 
 ## What it does
 
@@ -35,7 +35,7 @@ Because inference runs locally in the browser, prompts are processed on your own
 No dependencies to install. Clone the repo and serve the folder with any static file server, for example:
 
 ```bash
-git clone https://github.com/AdarshCSSNM/Browser-llm.git
+git clone https://github.com/adarsh-ai-dev/Browser-llm.git
 cd Browser-llm
 python3 -m http.server 8000
 ```
@@ -63,4 +63,4 @@ Then open http://localhost:8000 in a WebGPU-capable browser, click **Load Model*
 **Adarsh Suvarna** — Diploma in Computer Science (2025), Moodbidri/Mangaluru, Karnataka, India.
 
 - Portfolio: https://adarsh-ai-dev.vercel.app
-- GitHub: https://github.com/AdarshCSSNM
+- GitHub: https://github.com/adarsh-ai-dev
