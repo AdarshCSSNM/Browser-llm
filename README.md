@@ -4,6 +4,8 @@ A single-page web app that runs a small large language model (LLM) entirely in t
 
 **Live demo:** https://browser-llm-self.vercel.app
 
+**GitHub Pages:** https://adarsh-ai-dev.github.io/Browser-llm/ — live after enabling **Settings > Pages > Source: GitHub Actions** in this repository (and merging the Pages workflow to `main`). Until then, use the Vercel demo above.
+
 ## What it does
 
 - Checks whether WebGPU is available in your browser and shows setup hints if it is not.
